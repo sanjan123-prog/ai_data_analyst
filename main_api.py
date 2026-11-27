@@ -14,7 +14,7 @@ import sys
 from typing import Dict, Any, List, Optional
 from pydantic import BaseModel, Field
 
-from fastapi import FastAPI, HTTPException, status
+from fastapi import FastAPI, HTTPException, status, UploadFile, File
 from fastapi.middleware.cors import CORSMiddleware
 
 # Ensure local modules are accessible
@@ -68,6 +68,7 @@ class CRUDConfirmRequest(BaseModel):
 
 class RAGQuestionRequest(BaseModel):
     question: str = Field(..., example="According to the company refund policy, what is the refund period?")
+    doc_filter: Optional[str] = Field(None, example="company_policy.md")
 
 class RAGUploadRequest(BaseModel):
     doc_name: str
@@ -143,18 +144,67 @@ def get_churn_risk_accounts(limit: int = 5):
     except Exception as e:
         raise HTTPException(status_code=500, detail=f"Inference error: {e}")
 
-@app.post("/api/rag/ask")
-def ask_rag_document(req: RAGQuestionRequest):
-    """Answers policy/procedural questions grounded exclusively in indexed documents."""
-    if not req.question.strip():
-        raise HTTPException(status_code=400, detail="Question cannot be empty.")
-    return rag.answer_question(req.question)
+@app.get("/api/rag/documents")
+def list_rag_documents():
+    """Returns list of currently indexed policy and agreement documents."""
+    try:
+        return {
+            "documents": rag.get_indexed_documents(),
+            "total_chunks": len(rag.documents_index)
+        }
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=f"Failed to fetch documents: {e}")
+
+@app.post("/api/rag/upload-file")
+async def upload_rag_file(file: UploadFile = File(...)):
+    """Uploads and embeds a document file (.pdf, .txt, .md)."""
+    try:
+        content_bytes = await file.read()
+        if not content_bytes:
+            raise HTTPException(status_code=400, detail="Uploaded file is empty.")
+        text = rag.extract_text_from_bytes(file.filename, content_bytes)
+        res = rag.ingest_document(file.filename, text)
+        return {
+            "status": "success",
+            "message": f"Successfully parsed and indexed '{file.filename}'.",
+            "details": res
+        }
+    except ValueError as ve:
+        raise HTTPException(status_code=400, detail=str(ve))
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=f"File processing failed: {e}")
 
 @app.post("/api/rag/upload")
 def upload_rag_document(req: RAGUploadRequest):
     """Ingests and embeds custom document text into the vector store."""
     try:
-        rag.ingest_document(req.doc_name, req.content)
-        return {"status": "success", "message": f"Document '{req.doc_name}' indexed successfully."}
+        res = rag.ingest_document(req.doc_name, req.content)
+        return {
+            "status": "success",
+            "message": f"Document '{req.doc_name}' indexed successfully.",
+            "details": res
+        }
+    except ValueError as ve:
+        raise HTTPException(status_code=400, detail=str(ve))
     except Exception as e:
         raise HTTPException(status_code=500, detail=f"Ingestion failed: {e}")
+
+@app.delete("/api/rag/documents/{doc_name}")
+def delete_rag_document(doc_name: str):
+    """Removes an indexed document from the vector store."""
+    deleted = rag.delete_document(doc_name)
+    if not deleted:
+        raise HTTPException(status_code=404, detail=f"Document '{doc_name}' not found in index.")
+    return {
+        "status": "success",
+        "message": f"Document '{doc_name}' deleted.",
+        "documents": rag.get_indexed_documents(),
+        "total_chunks": len(rag.documents_index)
+    }
+
+@app.post("/api/rag/ask")
+def ask_rag_document(req: RAGQuestionRequest):
+    """Answers policy/procedural questions grounded exclusively in indexed documents."""
+    if not req.question.strip():
+        raise HTTPException(status_code=400, detail="Question cannot be empty.")
+    return rag.answer_question(req.question, doc_filter=req.doc_filter)

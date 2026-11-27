@@ -1,0 +1,11 @@
+timeStamp,elapsed,label,responseCode,responseMessage,threadName,dataType,success,failureMessage,bytes,sentBytes,grpThreads,allThreads,URL,Latency,IdleTime,Connect
+1793082965632,1220,HTTP_GET_Health,200,OK,TG_Health_LightLoad 1-1,text,true,,481,176,2,2,https://ai-data-analyst-2fbh.onrender.com/api/health,1214,0,385
+1793082966534,535,HTTP_GET_Health,200,OK,TG_Health_LightLoad 1-2,text,true,,481,176,2,2,https://ai-data-analyst-2fbh.onrender.com/api/health,534,0,211
+1793082966854,311,HTTP_GET_Health,200,OK,TG_Health_LightLoad 1-1,text,true,,481,176,2,2,https://ai-data-analyst-2fbh.onrender.com/api/health,311,0,0
+1793082967070,308,HTTP_GET_Health,200,OK,TG_Health_LightLoad 1-2,text,true,,481,176,1,1,https://ai-data-analyst-2fbh.onrender.com/api/health,308,0,0
+1793082967531,429,HTTP_GET_Health,200,OK,TG_Health_LightLoad 1-3,text,true,,481,176,1,1,https://ai-data-analyst-2fbh.onrender.com/api/health,429,0,131
+1793082967961,360,HTTP_GET_Health,200,OK,TG_Health_LightLoad 1-3,text,true,,481,176,1,1,https://ai-data-analyst-2fbh.onrender.com/api/health,359,0,0
+1793082968534,804,HTTP_GET_Health,200,OK,TG_Health_LightLoad 1-4,text,true,,481,176,1,1,https://ai-data-analyst-2fbh.onrender.com/api/health,803,0,76
+1793082969339,280,HTTP_GET_Health,200,OK,TG_Health_LightLoad 1-4,text,true,,481,176,2,2,https://ai-data-analyst-2fbh.onrender.com/api/health,280,0,0
+1793082969532,390,HTTP_GET_Health,200,OK,TG_Health_LightLoad 1-5,text,true,,481,176,1,1,https://ai-data-analyst-2fbh.onrender.com/api/health,390,0,91
+1793082969922,296,HTTP_GET_Health,200,OK,TG_Health_LightLoad 1-5,text,true,,481,176,1,1,https://ai-data-analyst-2fbh.onrender.com/api/health,292,0,0

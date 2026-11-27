@@ -1,0 +1,2 @@
+timeStamp,elapsed,label,responseCode,responseMessage,threadName,dataType,success,failureMessage,bytes,sentBytes,grpThreads,allThreads,URL,Latency,IdleTime,Connect
+1793082998604,898,HTTP_GET_Churn,500,Internal Server Error,TG_Churn_Baseline 1-1,text,false,,1804,196,1,1,https://ai-data-analyst-2fbh.onrender.com/api/ml/churn/high-risk?limit=6,890,0,541

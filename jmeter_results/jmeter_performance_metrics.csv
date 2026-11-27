@@ -1,0 +1,7 @@
+Test Scenario,Endpoint,Threads,Ramp-up (s),Loops,Samples,Status Code,Average (ms),Median (ms),90% Line (ms),Min (ms),Max (ms),Throughput (req/s),Error %,Received (KB/s),Sent (KB/s)
+Health Baseline,GET /api/health,1,1,1,1,200,1242.0,1242.0,1242.0,1242,1242,0.81,0.0%,0.38,0.14
+Health Light Load,GET /api/health,5,5,2,10,200,493.3,375.0,845.6,280,1220,2.18,0.0%,1.02,0.37
+Health Moderate Load,GET /api/health,10,10,2,20,200,478.5,469.5,670.5,285,865,2.01,0.0%,0.94,0.34
+Churn Baseline,GET /api/ml/churn/high-risk?limit=6,1,1,1,1,500,898.0,898.0,898.0,898,898,1.11,100.0%,1.96,0.21
+Churn Light Load,GET /api/ml/churn/high-risk?limit=6,5,5,2,10,500,608.3,547.5,920.2,352,931,2.0,100.0%,3.53,0.38
+Churn Moderate Load,GET /api/ml/churn/high-risk?limit=6,10,10,2,20,500,539.1,478.5,864.1,347,966,2.07,100.0%,3.64,0.4

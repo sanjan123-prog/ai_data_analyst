@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from "react";
+import React, { useState, useEffect, useRef } from "react";
 import { 
   BarChart, Bar, LineChart, Line, PieChart, Pie, Cell, 
   XAxis, YAxis, Tooltip, ResponsiveContainer, CartesianGrid, Legend 
@@ -6,7 +6,8 @@ import {
 import { 
   Sparkles, Database, TrendingUp, ShieldCheck, FileText, 
   Send, RefreshCw, AlertTriangle, CheckCircle, Copy, Download, 
-  Table, BarChart2, Zap, Server, Activity, ArrowUpRight, HelpCircle
+  Table, BarChart2, Zap, Server, Activity, ArrowUpRight, HelpCircle,
+  Upload, Trash2, FileCheck, Layers, File, Check, X, BookOpen, Paperclip, Plus
 } from "lucide-react";
 import confetti from "canvas-confetti";
 
@@ -46,10 +47,20 @@ export default function App() {
   const [churnAccounts, setChurnAccounts] = useState([]);
   const [loadingChurn, setLoadingChurn] = useState(false);
 
-  // RAG Document State
+  // RAG Document & Policy State
   const [ragQuestion, setRagQuestion] = useState("");
   const [ragResult, setRagResult] = useState(null);
   const [loadingRag, setLoadingRag] = useState(false);
+  const [ragDocuments, setRagDocuments] = useState([]);
+  const [loadingDocs, setLoadingDocs] = useState(false);
+  const [selectedDocFilter, setSelectedDocFilter] = useState("all");
+  const [uploadingDoc, setUploadingDoc] = useState(false);
+  const [uploadMessage, setUploadMessage] = useState(null);
+  const [uploadMode, setUploadMode] = useState("file"); // "file" | "paste"
+  const [pasteDocName, setPasteDocName] = useState("");
+  const [pasteDocContent, setPasteDocContent] = useState("");
+  const [copiedRagAnswer, setCopiedRagAnswer] = useState(false);
+  const [isDragOver, setIsDragOver] = useState(false);
 
   // Safe CRUD State
   const [crudTable, setCrudTable] = useState("customers");
@@ -65,6 +76,15 @@ export default function App() {
     { title: "Customer Count", q: "How many customers are there?" },
     { title: "Top 5 Products", q: "What are the top 5 products by total sales?" },
     { title: "Monthly Growth", q: "Show monthly sales trends over time." }
+  ];
+
+  const fileInputRef = useRef(null);
+
+  const ragQuickPrompts = [
+    { title: "Refund Timeline", q: "What is the return and refund timeframe and eligibility criteria?" },
+    { title: "Cancellation Notice", q: "What is the notice period for contract cancellation according to the terms?" },
+    { title: "Liability Limits", q: "What are the limitations of liability and damages under the agreement?" },
+    { title: "SLA Commitment", q: "What is the guaranteed service uptime commitment and credit policy?" }
   ];
 
   // Check Backend Live Status
@@ -86,6 +106,12 @@ export default function App() {
     const interval = setInterval(checkHealth, 15000);
     return () => clearInterval(interval);
   }, []);
+
+  useEffect(() => {
+    if (activeTab === "rag") {
+      fetchRagDocuments();
+    }
+  }, [activeTab]);
 
   const triggerConfetti = () => {
     try {
@@ -181,23 +207,137 @@ export default function App() {
     }
   };
 
-  const handleRagAsk = async () => {
-    if (!ragQuestion.trim()) return;
+  // Fetch Indexed Documents
+  const fetchRagDocuments = async () => {
+    setLoadingDocs(true);
+    try {
+      const res = await fetch(`${API_BASE}/rag/documents`);
+      if (res.ok) {
+        const data = await res.json();
+        setRagDocuments(data.documents || []);
+      }
+    } catch (err) {
+      console.error("Failed to fetch documents:", err);
+    } finally {
+      setLoadingDocs(false);
+    }
+  };
+
+  // Upload Document File (.pdf, .txt, .md, .csv)
+  const handleFileUpload = async (file) => {
+    if (!file) return;
+    setUploadingDoc(true);
+    setUploadMessage(null);
+    try {
+      const formData = new FormData();
+      formData.append("file", file);
+      const res = await fetch(`${API_BASE}/rag/upload-file`, {
+        method: "POST",
+        body: formData
+      });
+      const data = await res.json();
+      if (res.ok) {
+        setUploadMessage({ type: "success", text: data.message || `Successfully indexed "${file.name}"` });
+        fetchRagDocuments();
+        setTimeout(() => setUploadMessage(null), 5000);
+      } else {
+        setUploadMessage({ type: "error", text: data.detail || "Failed to process document." });
+      }
+    } catch (err) {
+      setUploadMessage({ type: "error", text: err.message || "Network error uploading file." });
+    } finally {
+      setUploadingDoc(false);
+    }
+  };
+
+  // Upload Pasted Document Text
+  const handlePasteUpload = async () => {
+    if (!pasteDocName.trim() || !pasteDocContent.trim()) {
+      setUploadMessage({ type: "error", text: "Please provide both a document title and text content." });
+      return;
+    }
+    setUploadingDoc(true);
+    setUploadMessage(null);
+    try {
+      const docName = pasteDocName.trim().endsWith(".md") || pasteDocName.trim().endsWith(".txt") 
+        ? pasteDocName.trim() 
+        : `${pasteDocName.trim()}.md`;
+
+      const res = await fetch(`${API_BASE}/rag/upload`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ doc_name: docName, content: pasteDocContent })
+      });
+      const data = await res.json();
+      if (res.ok) {
+        setUploadMessage({ type: "success", text: `Successfully indexed "${docName}" (${data.details?.chunks_added || 1} chunks created).` });
+        setPasteDocName("");
+        setPasteDocContent("");
+        fetchRagDocuments();
+        setTimeout(() => setUploadMessage(null), 5000);
+      } else {
+        setUploadMessage({ type: "error", text: data.detail || "Failed to index document." });
+      }
+    } catch (err) {
+      setUploadMessage({ type: "error", text: err.message || "Failed to upload document." });
+    } finally {
+      setUploadingDoc(false);
+    }
+  };
+
+  // Delete Document
+  const handleDeleteDocument = async (docName) => {
+    if (!window.confirm(`Are you sure you want to remove "${docName}" from the vector store?`)) return;
+    try {
+      const res = await fetch(`${API_BASE}/rag/documents/${encodeURIComponent(docName)}`, {
+        method: "DELETE"
+      });
+      if (res.ok) {
+        fetchRagDocuments();
+        if (selectedDocFilter === docName) {
+          setSelectedDocFilter("all");
+        }
+      }
+    } catch (err) {
+      console.error("Failed to delete document:", err);
+    }
+  };
+
+  const handleRagAsk = async (overrideQuestion = null) => {
+    const q = (typeof overrideQuestion === "string" ? overrideQuestion : ragQuestion).trim();
+    if (!q) return;
+    if (typeof overrideQuestion === "string") setRagQuestion(overrideQuestion);
     setLoadingRag(true);
     setRagResult(null);
     try {
       const res = await fetch(`${API_BASE}/rag/ask`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ question: ragQuestion })
+        body: JSON.stringify({ 
+          question: q,
+          doc_filter: selectedDocFilter === "all" ? null : selectedDocFilter
+        })
       });
       const data = await res.json();
       setRagResult(data);
     } catch (err) {
       console.error(err);
+      setRagResult({
+        success: false,
+        question: q,
+        answer: "Could not reach the document intelligence engine. Please check backend connection.",
+        sources: []
+      });
     } finally {
       setLoadingRag(false);
     }
+  };
+
+  const handleCopyRagAnswer = () => {
+    if (!ragResult?.answer) return;
+    navigator.clipboard.writeText(ragResult.answer);
+    setCopiedRagAnswer(true);
+    setTimeout(() => setCopiedRagAnswer(false), 2000);
   };
 
   const handleCrudPreview = async () => {
@@ -287,7 +427,7 @@ export default function App() {
               onClick={() => setActiveTab("rag")}
             >
               <FileText size={19} />
-              <span>Policy RAG</span>
+              <span>Document RAG</span>
             </div>
 
             <div 
@@ -679,23 +819,264 @@ export default function App() {
           </div>
         )}
 
-        {/* TAB 3: POLICY RAG */}
+        {/* TAB 3: DOCUMENT & POLICY RAG */}
         {activeTab === "rag" && (
           <div>
             <header className="hero-header">
-              <h1 className="hero-title">Grounded Policy Knowledge</h1>
+              <h1 className="hero-title">Document & Policy Intelligence (RAG)</h1>
               <p className="hero-subtitle">
-                Ask questions answered strictly from uploaded logistics, refund, and shipping guidelines.
+                Upload custom business policies, terms & conditions, vendor agreements, or guidelines (.pdf, .txt, .md), and ask natural-language questions with verified semantic citations.
               </p>
             </header>
 
+            {/* Document Ingestion & Knowledge Base Management */}
+            <div className="rag-management-panel">
+              <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: "12px", marginBottom: "16px" }}>
+                <div style={{ display: "flex", alignItems: "center", gap: "10px" }}>
+                  <div style={{ width: "36px", height: "36px", borderRadius: "10px", background: "rgba(168, 85, 247, 0.15)", display: "flex", alignItems: "center", justifyContent: "center", border: "1px solid rgba(168, 85, 247, 0.3)" }}>
+                    <BookOpen size={20} color="var(--accent-purple)" />
+                  </div>
+                  <div>
+                    <h3 style={{ fontSize: "1.05rem", fontWeight: 700, color: "var(--text-primary)" }}>
+                      Document Knowledge Base
+                    </h3>
+                    <p style={{ fontSize: "0.8rem", color: "var(--text-muted)" }}>
+                      {ragDocuments.length} Documents Indexed &bull; {ragDocuments.reduce((a, b) => a + (b.chunks_count || 0), 0)} Semantic Vector Chunks Active
+                    </p>
+                  </div>
+                </div>
+
+                {/* Upload Mode Switcher */}
+                <div style={{ display: "flex", gap: "6px", background: "rgba(0, 0, 0, 0.3)", padding: "4px", borderRadius: "10px", border: "1px solid var(--border-subtle)" }}>
+                  <button 
+                    className={`upload-tab-btn ${uploadMode === "file" ? "active" : ""}`}
+                    onClick={() => setUploadMode("file")}
+                  >
+                    <Upload size={14} />
+                    <span>Upload File (.pdf, .md, .txt)</span>
+                  </button>
+                  <button 
+                    className={`upload-tab-btn ${uploadMode === "paste" ? "active" : ""}`}
+                    onClick={() => setUploadMode("paste")}
+                  >
+                    <FileText size={14} />
+                    <span>Paste Document Text</span>
+                  </button>
+                </div>
+              </div>
+
+              {/* Upload Feedback Banner */}
+              {uploadMessage && (
+                <div style={{ 
+                  padding: "12px 16px", 
+                  borderRadius: "10px", 
+                  marginBottom: "16px",
+                  display: "flex", 
+                  alignItems: "center", 
+                  gap: "10px",
+                  fontSize: "0.88rem",
+                  background: uploadMessage.type === "success" ? "rgba(16, 185, 129, 0.15)" : "rgba(244, 63, 94, 0.15)",
+                  border: `1px solid ${uploadMessage.type === "success" ? "rgba(16, 185, 129, 0.4)" : "rgba(244, 63, 94, 0.4)"}`,
+                  color: uploadMessage.type === "success" ? "#6ee7b7" : "#fb7185"
+                }}>
+                  {uploadMessage.type === "success" ? <CheckCircle size={18} /> : <AlertTriangle size={18} />}
+                  <span>{uploadMessage.text}</span>
+                </div>
+              )}
+
+              {/* UPLOAD MODE 1: File Dropzone */}
+              {uploadMode === "file" && (
+                <div>
+                  <input 
+                    type="file" 
+                    ref={fileInputRef} 
+                    onChange={(e) => e.target.files?.[0] && handleFileUpload(e.target.files[0])}
+                    accept=".pdf,.txt,.md,.json,.csv" 
+                    style={{ display: "none" }} 
+                  />
+
+                  <div 
+                    className={`upload-dropzone ${isDragOver ? "dragover" : ""}`}
+                    onClick={() => !uploadingDoc && fileInputRef.current?.click()}
+                    onDragOver={(e) => { e.preventDefault(); setIsDragOver(true); }}
+                    onDragLeave={() => setIsDragOver(false)}
+                    onDrop={(e) => {
+                      e.preventDefault();
+                      setIsDragOver(false);
+                      if (e.dataTransfer.files?.[0]) {
+                        handleFileUpload(e.dataTransfer.files[0]);
+                      }
+                    }}
+                  >
+                    {uploadingDoc ? (
+                      <>
+                        <RefreshCw className="animate-spin" size={32} color="var(--accent-purple)" />
+                        <span style={{ fontSize: "0.95rem", fontWeight: 600, color: "#e9d5ff" }}>
+                          Extracting text & generating vector embeddings...
+                        </span>
+                      </>
+                    ) : (
+                      <>
+                        <div style={{ width: "48px", height: "48px", borderRadius: "50%", background: "rgba(168, 85, 247, 0.15)", display: "flex", alignItems: "center", justifyContent: "center" }}>
+                          <Upload size={24} color="var(--accent-purple)" />
+                        </div>
+                        <div>
+                          <p style={{ fontSize: "0.95rem", fontWeight: 600, color: "var(--text-primary)", marginBottom: "4px" }}>
+                            Click to browse or drop your document here
+                          </p>
+                          <p style={{ fontSize: "0.8rem", color: "var(--text-muted)" }}>
+                            Upload PDF policies, terms of service (.md), or plain text contracts (.txt)
+                          </p>
+                        </div>
+                        <div style={{ display: "flex", gap: "8px", marginTop: "4px" }}>
+                          <span className="doc-badge">PDF Documents</span>
+                          <span className="doc-badge">Markdown Terms</span>
+                          <span className="doc-badge">Text Guidelines</span>
+                        </div>
+                      </>
+                    )}
+                  </div>
+                </div>
+              )}
+
+              {/* UPLOAD MODE 2: Paste Text Directly */}
+              {uploadMode === "paste" && (
+                <div style={{ display: "flex", flexDirection: "column", gap: "12px" }}>
+                  <div>
+                    <label style={{ fontSize: "0.8rem", color: "var(--text-muted)", display: "block", marginBottom: "6px" }}>
+                      Document Title / Identifier:
+                    </label>
+                    <input 
+                      type="text"
+                      className="prompt-input"
+                      placeholder="e.g. Terms_and_Conditions_2026.md"
+                      value={pasteDocName}
+                      onChange={(e) => setPasteDocName(e.target.value)}
+                      style={{ width: "100%", background: "rgba(6, 9, 19, 0.6)", padding: "10px 14px", borderRadius: "10px", border: "1px solid var(--border-subtle)" }}
+                    />
+                  </div>
+
+                  <div>
+                    <label style={{ fontSize: "0.8rem", color: "var(--text-muted)", display: "block", marginBottom: "6px" }}>
+                      Document Policy & Agreement Content:
+                    </label>
+                    <textarea 
+                      className="prompt-input"
+                      rows={5}
+                      placeholder="Paste clauses, terms, cancellation rules, warranty terms, or privacy policies here..."
+                      value={pasteDocContent}
+                      onChange={(e) => setPasteDocContent(e.target.value)}
+                      style={{ width: "100%", background: "rgba(6, 9, 19, 0.6)", padding: "12px 14px", borderRadius: "10px", border: "1px solid var(--border-subtle)", resize: "vertical", fontFamily: "var(--font-sans)", fontSize: "0.88rem", lineHeight: "1.5" }}
+                    />
+                  </div>
+
+                  <button 
+                    className="btn-glow-primary"
+                    style={{ background: "linear-gradient(135deg, #a855f7 0%, #6366f1 100%)", alignSelf: "flex-start" }}
+                    onClick={handlePasteUpload}
+                    disabled={uploadingDoc || !pasteDocName.trim() || !pasteDocContent.trim()}
+                  >
+                    {uploadingDoc ? <RefreshCw className="animate-spin" size={16} /> : <Plus size={16} />}
+                    <span>{uploadingDoc ? "Chunking & Embedding..." : "Index Document Text"}</span>
+                  </button>
+                </div>
+              )}
+
+              {/* ACTIVE DOCUMENTS LIBRARY & SCOPE SELECTOR */}
+              <div style={{ marginTop: "24px", paddingTop: "18px", borderTop: "1px solid var(--border-subtle)" }}>
+                <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: "10px", marginBottom: "12px" }}>
+                  <h4 style={{ fontSize: "0.78rem", fontWeight: 700, color: "var(--text-muted)", letterSpacing: "1px" }}>
+                    ACTIVE KNOWLEDGE BASE ({ragDocuments.length} FILES)
+                  </h4>
+
+                  {/* Document Scope Filter */}
+                  <div style={{ display: "flex", alignItems: "center", gap: "8px" }}>
+                    <span style={{ fontSize: "0.8rem", color: "var(--text-muted)" }}>Query Scope:</span>
+                    <select
+                      value={selectedDocFilter}
+                      onChange={(e) => setSelectedDocFilter(e.target.value)}
+                      style={{
+                        background: "rgba(15, 23, 42, 0.9)",
+                        color: "var(--text-primary)",
+                        border: "1px solid rgba(168, 85, 247, 0.4)",
+                        borderRadius: "8px",
+                        padding: "6px 12px",
+                        fontSize: "0.82rem",
+                        cursor: "pointer",
+                        outline: "none"
+                      }}
+                    >
+                      <option value="all">🔍 Search Across All Documents</option>
+                      {ragDocuments.map((d, i) => (
+                        <option key={i} value={d.doc_name}>📄 {d.doc_name} ({d.chunks_count} chunks)</option>
+                      ))}
+                    </select>
+                  </div>
+                </div>
+
+                {loadingDocs ? (
+                  <div style={{ padding: "20px", textAlign: "center", color: "var(--text-muted)", fontSize: "0.85rem" }}>
+                    <RefreshCw className="animate-spin" size={16} style={{ display: "inline-block", marginRight: "8px" }} />
+                    Loading indexed documents...
+                  </div>
+                ) : ragDocuments.length === 0 ? (
+                  <div style={{ padding: "24px", textAlign: "center", color: "var(--text-muted)", fontSize: "0.88rem", background: "rgba(255, 255, 255, 0.02)", borderRadius: "10px" }}>
+                    No documents currently indexed. Drop a PDF or Markdown file above to start questioning your policies.
+                  </div>
+                ) : (
+                  <div className="doc-grid">
+                    {ragDocuments.map((doc, idx) => (
+                      <div 
+                        key={idx} 
+                        className={`doc-card ${selectedDocFilter === doc.doc_name ? "selected" : ""}`}
+                      >
+                        <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", gap: "8px" }}>
+                          <div style={{ display: "flex", alignItems: "center", gap: "8px", overflow: "hidden" }}>
+                            <FileText size={18} color="var(--accent-purple)" style={{ flexShrink: 0 }} />
+                            <span style={{ fontSize: "0.88rem", fontWeight: 600, color: "var(--text-primary)", whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>
+                              {doc.doc_name}
+                            </span>
+                          </div>
+                          <button 
+                            className="btn-delete-doc" 
+                            title="Remove from knowledge base"
+                            onClick={() => handleDeleteDocument(doc.doc_name)}
+                          >
+                            <Trash2 size={14} />
+                          </button>
+                        </div>
+
+                        <div style={{ display: "flex", gap: "6px", alignItems: "center" }}>
+                          <span className="doc-badge">
+                            <Layers size={11} /> {doc.chunks_count} chunks
+                          </span>
+                          <span style={{ fontSize: "0.75rem", color: "var(--text-muted)" }}>
+                            ~{doc.char_count ? Math.round(doc.char_count / 1024) + " KB" : "Indexed"}
+                          </span>
+                        </div>
+
+                        <p style={{ fontSize: "0.76rem", color: "var(--text-muted)", lineHeight: "1.4", margin: 0, overflow: "hidden", textOverflow: "ellipsis", display: "-webkit-box", WebkitLineClamp: 2, WebkitBoxOrient: "vertical" }}>
+                          {doc.sample_preview}
+                        </p>
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </div>
+            </div>
+
+            {/* ASK RAG QUESTION SEARCH CARD */}
             <div className="ai-search-card">
               <div className="prompt-bar-wrap">
                 <FileText size={20} color="var(--accent-purple)" />
                 <input 
                   type="text" 
                   className="prompt-input" 
-                  placeholder="e.g. According to the company refund policy, what is the refund period?"
+                  placeholder={
+                    selectedDocFilter === "all" 
+                      ? "Ask any question regarding policies, terms, cancellation, liability, or guidelines..." 
+                      : `Ask a question grounded in ${selectedDocFilter}...`
+                  }
                   value={ragQuestion}
                   onChange={(e) => setRagQuestion(e.target.value)}
                   onKeyDown={(e) => e.key === "Enter" && handleRagAsk()}
@@ -703,52 +1084,97 @@ export default function App() {
                 <button 
                   className="btn-glow-primary" 
                   style={{ background: "linear-gradient(135deg, #a855f7 0%, #6366f1 100%)" }}
-                  onClick={handleRagAsk} 
+                  onClick={() => handleRagAsk()} 
                   disabled={loadingRag}
                 >
                   {loadingRag ? <RefreshCw className="animate-spin" size={18} /> : <Send size={18} />}
                   <span>{loadingRag ? "Retrieving..." : "Ask Policy"}</span>
                 </button>
               </div>
+
+              {loadingRag && <div className="shimmer-wave" />}
+
+              {/* Curated Suggestions for Policy & Agreement Questions */}
+              <div className="suggestions-wrap">
+                <span style={{ fontSize: "0.8rem", color: "var(--text-muted)", marginRight: "4px" }}>Sample queries:</span>
+                {ragQuickPrompts.map((p, idx) => (
+                  <div 
+                    key={idx} 
+                    className="suggestion-chip"
+                    onClick={() => { setRagQuestion(p.q); handleRagAsk(p.q); }}
+                  >
+                    <span>{p.title}</span>
+                    <ArrowUpRight size={13} color="var(--accent-purple)" />
+                  </div>
+                ))}
+              </div>
             </div>
 
+            {/* RAG GROUNDED RESULTS & VECTOR CITATIONS */}
             {ragResult && (
-              <div className="glass-panel">
-                <div className="insight-box" style={{ borderLeftColor: "var(--accent-purple)" }}>
-                  <Sparkles size={22} color="var(--accent-purple)" style={{ flexShrink: 0 }} />
-                  <div className="insight-text">
+              <div className="glass-panel" style={{ marginTop: "24px" }}>
+                <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: "14px" }}>
+                  <div style={{ display: "flex", alignItems: "center", gap: "8px" }}>
+                    <Sparkles size={18} color="var(--accent-purple)" />
+                    <span style={{ fontSize: "0.88rem", fontWeight: 700, color: "#d8b4fe", letterSpacing: "0.5px" }}>
+                      GROUNDED AI SYNTHESIS
+                    </span>
+                  </div>
+
+                  <button 
+                    onClick={handleCopyRagAnswer} 
+                    className="btn-glass"
+                    style={{ padding: "6px 12px", fontSize: "0.8rem" }}
+                  >
+                    {copiedRagAnswer ? <Check size={14} color="var(--accent-emerald)" /> : <Copy size={14} />}
+                    <span>{copiedRagAnswer ? "Copied" : "Copy Answer"}</span>
+                  </button>
+                </div>
+
+                <div className="insight-box" style={{ borderLeftColor: "var(--accent-purple)", background: "rgba(168, 85, 247, 0.05)" }}>
+                  <div className="insight-text" style={{ fontSize: "0.95rem", lineHeight: "1.6", whiteSpace: "pre-line" }}>
                     {ragResult.answer}
                   </div>
                 </div>
 
-                <div style={{ marginTop: "24px" }}>
-                  <h4 style={{ fontSize: "0.82rem", fontWeight: 700, color: "var(--text-muted)", letterSpacing: "1px", marginBottom: "12px" }}>
-                    RETRIEVED VECTOR CITATIONS
-                  </h4>
-                  <div style={{ display: "flex", flexDirection: "column", gap: "8px" }}>
-                    {ragResult.sources.map((s, idx) => (
-                      <div 
-                        key={idx} 
-                        style={{ 
-                          padding: "10px 14px", 
-                          background: "rgba(255, 255, 255, 0.03)", 
-                          borderRadius: "8px",
-                          border: "1px solid var(--border-subtle)",
-                          display: "flex",
-                          justifyContent: "space-between",
-                          alignItems: "center"
-                        }}
-                      >
-                        <span style={{ fontSize: "0.9rem", color: "#93c5fd" }}>
-                          &bull; {s.doc_name} &bull; Chunk #{s.chunk_id}
-                        </span>
-                        <span style={{ fontSize: "0.8rem", color: "var(--text-muted)" }}>
-                          Match Confidence: {(s.similarity * 100).toFixed(1)}%
-                        </span>
-                      </div>
-                    ))}
+                {ragResult.sources && ragResult.sources.length > 0 && (
+                  <div style={{ marginTop: "24px" }}>
+                    <h4 style={{ fontSize: "0.78rem", fontWeight: 700, color: "var(--text-muted)", letterSpacing: "1px", marginBottom: "12px" }}>
+                      VERIFIED VECTOR CITATIONS & PASSAGES ({ragResult.sources.length})
+                    </h4>
+                    <div style={{ display: "flex", flexDirection: "column", gap: "10px" }}>
+                      {ragResult.sources.map((s, idx) => (
+                        <div key={idx} className="citation-box">
+                          <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: "8px" }}>
+                            <div style={{ display: "flex", alignItems: "center", gap: "8px" }}>
+                              <FileCheck size={16} color="var(--accent-cyan)" />
+                              <span style={{ fontSize: "0.88rem", fontWeight: 600, color: "#93c5fd" }}>
+                                {s.doc_name} &bull; Chunk #{s.chunk_id}
+                              </span>
+                            </div>
+                            <span style={{ 
+                              fontSize: "0.78rem", 
+                              fontWeight: 700, 
+                              padding: "2px 8px", 
+                              borderRadius: "10px",
+                              background: s.similarity >= 0.6 ? "rgba(16, 185, 129, 0.15)" : "rgba(99, 102, 241, 0.15)",
+                              color: s.similarity >= 0.6 ? "#6ee7b7" : "#a5b4fc",
+                              border: `1px solid ${s.similarity >= 0.6 ? "rgba(16, 185, 129, 0.3)" : "rgba(99, 102, 241, 0.3)"}`
+                            }}>
+                              Match Confidence: {(s.similarity * 100).toFixed(1)}%
+                            </span>
+                          </div>
+
+                          {s.snippet && (
+                            <div className="citation-quote">
+                              &ldquo;{s.snippet}&rdquo;
+                            </div>
+                          )}
+                        </div>
+                      ))}
+                    </div>
                   </div>
-                </div>
+                )}
               </div>
             )}
           </div>
