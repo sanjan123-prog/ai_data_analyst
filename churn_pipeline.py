@@ -12,6 +12,7 @@ import os
 import joblib
 import pandas as pd
 import numpy as np
+import sklearn
 from datetime import datetime
 from typing import Dict, Any, List, Optional
 from sqlalchemy import text
@@ -152,20 +153,43 @@ class CustomerChurnPipeline:
             }
         }
 
-        joblib.dump({"model": rf, "scaler": scaler, "features": self.feature_names}, MODEL_FILE)
+        joblib.dump(
+            {
+                "model": rf,
+                "scaler": scaler,
+                "features": self.feature_names,
+                "sklearn_version": sklearn.__version__,
+            },
+            MODEL_FILE,
+        )
         return metrics
+
+    def _load_or_retrain_model(self):
+        """Loads saved churn model or retrains cleanly if missing or incompatible with runtime scikit-learn."""
+        if os.path.exists(MODEL_FILE):
+            try:
+                artifacts = joblib.load(MODEL_FILE)
+                if artifacts.get("sklearn_version") == sklearn.__version__:
+                    return artifacts["model"]
+            except Exception as e:
+                print(f"[Warning] Failed to load cached churn model ({e}). Retraining for runtime environment.")
+
+        self.train_and_evaluate()
+        artifacts = joblib.load(MODEL_FILE)
+        return artifacts["model"]
 
     def predict_high_risk_customers(self, top_n: int = 5) -> List[Dict[str, Any]]:
         """Infers real-time churn risk probabilities for customers."""
-        if not os.path.exists(MODEL_FILE):
-            self.train_and_evaluate()
-
-        artifacts = joblib.load(MODEL_FILE)
-        model = artifacts["model"]
-
         df = self.extract_and_engineer_features()
         X = df[self.feature_names]
-        probs = model.predict_proba(X)[:, 1]
+
+        model = self._load_or_retrain_model()
+        try:
+            probs = model.predict_proba(X)[:, 1]
+        except Exception:
+            self.train_and_evaluate()
+            model = joblib.load(MODEL_FILE)["model"]
+            probs = model.predict_proba(X)[:, 1]
         df["churn_probability"] = [round(float(p) * 100, 1) for p in probs]
 
         top_risk = df.sort_values(by="churn_probability", ascending=False).head(top_n)
