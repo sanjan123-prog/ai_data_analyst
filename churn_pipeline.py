@@ -50,7 +50,7 @@ class CustomerChurnPipeline:
         query = f"""
             SELECT 
                 so.{bt}Customer Name Index{bt} as customer_id,
-                COALESCE(c.{bt}Customer Names{bt}, CONCAT('Customer #', so.{bt}Customer Name Index{bt})) as customer_name,
+                c.{bt}Customer Names{bt} as customer_name,
                 so.OrderDate,
                 so.{bt}Line Total{bt} as line_total,
                 so.{bt}Order Quantity{bt} as quantity,
@@ -62,6 +62,12 @@ class CustomerChurnPipeline:
         """
         with self.engine.connect() as conn:
             df = pd.read_sql(text(query), conn)
+
+        df["customer_name"] = (
+            df["customer_name"]
+            .replace("", np.nan)
+            .fillna("Customer #" + df["customer_id"].astype(str))
+        )
 
         df["OrderDate"] = pd.to_datetime(df["OrderDate"])
 
